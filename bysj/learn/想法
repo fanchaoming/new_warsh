@@ -1,0 +1,9 @@
+//先建表(entity)然后预想接口，从crud开始(mapper)然后是(service)然后是(controller)
+要一个什么功能好呢?独立的然后，
+
+学习是一件美好的事
+
+学一下mysql分页查询
+
+练习：
+SELECT status,COUNT(id) FROM `order` GROUP BY status HAVING(COUNT(id)>5) order by COUNT(id) DESC;

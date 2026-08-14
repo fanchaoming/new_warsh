@@ -1,0 +1,84 @@
+插入数据的三种方法：
+
+-- ① 全列插入（列顺序 = 表定义顺序）
+INSERT INTO `user` VALUES (NULL, 'customer2', '123456', 'customer', '13700000000', NOW());
+
+-- ② 指定列插入（推荐：表结构变了也不怕）——没写的列用 DEFAULT
+INSERT INTO `user` (`username`, `password`, `role`) VALUES ('customer2', '123456', 'customer');
+
+-- ③ 一次插多行
+INSERT INTO `user` (`username`, `password`, `role`) VALUES
+('customer3', '123456', 'customer'),
+('customer4', '123456', 'customer');
+
+修改数据（一定得带where不然就是整表数据修改，是开发时常见事故）：
+
+UPDATE `order` SET status = 'washing' WHERE id = 5;
+
+
+查询（重点）：
+
+SELECT s.name, COUNT(*) AS cnt            -- 5 选列（此时别名才诞生）
+FROM `order` o                            -- 1 先确定数据来源
+JOIN service s ON o.service_id = s.id     -- 2 把表拼接起来
+WHERE o.status = 'completed'              -- 3 逐行过滤（此时还没分组！）
+GROUP BY s.name                           -- 4 分组
+HAVING cnt >= 2                           -- （HAVING 在 SELECT 前就生效于分组结果，见下）
+ORDER BY cnt DESC                         -- 6 排序
+LIMIT 0, 10                               -- 7 只取前 10 行
+这个执行顺序是不是有点问题，这里写着HAVING 在 SELECT 前就生效，但是select没生效前哪里来的cnt不会报错吗？
+having确实于select前执行，至于为什么不报错是因为内部解析器会做“向后看”的操作：
+它识别出 cnt 是 SELECT 列表里的东西，会自动把它展开（替换）成原本的聚合函数 COUNT(*)
+
+GROUP BY 的一个规则：分组后，SELECT 里只能出现"分组用的列"和"聚合函数"。SELECT user_id, status, COUNT(*) ... GROUP BY
+user_id 是错的（status 不属于分组）。MySQL 5.7+ 默认开启 ONLY_FULL_GROUP_BY 模式，这么写直接报错——这不是 bug，是保护你。
+
+由这个顺序推出的三个铁律，全是你以后会踩的坑：
+
+1、WHERE 里不能写聚合函数（WHERE COUNT(*) > 1 直接报错）——因为 WHERE 在分组之前执行，
+此时还没有"组"的概念。想过滤"组"，用 HAVING。
+
+2、HAVING 是"组的 WHERE"：WHERE 过滤行，HAVING 过滤组。
+二者可以同时用：先 WHERE 删行，再 GROUP BY，再 HAVING 删组。
+
+3、WHERE 里不能使用 SELECT 的别名（WHERE cnt >= 2 报错），而 ORDER BY
+里可以用——因为别名在第5步才产生，WHERE 在第3步执行，它看不见别名。ORDER BY 在第6步，看得见。
+
+
+1. 最基础聚合函数
+函数	             作用	        经典场景
+COUNT(expr)	    统计行数	    统计订单总数、用户总数
+SUM(expr)	    求和	        计算销售额总和、库存总量
+AVG(expr)	    求平均值	    计算平均分、平均工资
+DISTINCT组合	    去重统计	    COUNT(DISTINCT user_id) 统计不重复的活跃用户数
+2. 极值类
+MAX(expr)	    求最大值	    找出最高工资、最新下单时间
+MIN(expr)	    求最小值	    找出最低售价、最早注册时间
+
+写sql思路：
+当你拿到一个业务需求时，按下面 5 个问题问自己，写完 SQL 一定不会乱：
+第 1 步：最终结果要几列？列名叫什么？（想 SELECT）
+你要统计“每种状态”和“条数”，那就是 2 列（status, total_count）。
+第 2 步：这些列从哪张表来？（想 FROM / JOIN）
+status 和条数都在 order 表里，所以单表查询，不需要 JOIN（如果是多张表，这一步要理清关联关系）。
+第 3 步：数据需要被“切分”吗？按什么切？（想 GROUP BY）
+需求里有“每种状态”，看到“每”这个字，立刻条件反射——用 GROUP BY。按 status 切分，切成了 N 个小组（N 等于有多少种状态）。
+第 4 步：每个小组要算什么指标？（想聚合函数）
+需求是“条数”，那就是 COUNT(*)（或者 COUNT(1)）。把这个计算放在 SELECT 里。
+第 5 步：需要限制原始数据范围吗？需要排序/分页吗？（想 WHERE / HAVING / ORDER BY / LIMIT）
+如果你只想看“近 1 个月的订单”，那就加 WHERE create_time > '2026-01-01'（注意：WHERE 在分组之前执行）。
+如果只想看“条数大于 100 的状态”，那就加 HAVING COUNT(*) > 100（注意：HAVING 在分组之后执行）。
+如果想让数量多的排前面，就加 ORDER BY total_count DESC。
+
+“逆向调试法”
+当你的复杂 SQL 报错或结果不对时，不要一次性调整个大 SQL。
+把 SQL 拆开，一步步往外面加条件：
+1、先跑 SELECT * FROM order JOIN service ON ...（看关联对不对）。
+2、再加 WHERE（看过滤条件影响了几条数据）。
+3、再加 GROUP BY s.name（看分组后剩几行）。
+4、最后加聚合函数和 HAVING（看计算结果对不对）。
+
+
+知识点 30：EXPLAIN——数据库给你开的外挂（必会）  :位于数据库从零开始-讲解.md文件的知识点30
+任何慢查询，先 EXPLAIN 看它怎么执行：
+EXPLAIN SELECT * FROM `order` WHERE user_id = 1;

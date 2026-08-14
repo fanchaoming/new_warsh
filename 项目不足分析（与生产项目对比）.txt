@@ -1,0 +1,343 @@
+============================================================================
+  社区洗衣店订单管理系统 —— 与真实生产项目的差距分析
+  分析日期：2026-08-04
+  说明：本文档逐条列出项目与生产级系统的差距，按严重程度分级，
+        并标注对应源码位置，可作为整改清单使用。
+============================================================================
+
+【总体评价】
+  这是一个"能跑通的课程设计"水平项目：业务闭环完整、分层骨架齐全，
+  但停留在单体演示阶段。两条安全硬伤（明文密码、可自封管理员）是
+  绝对红线；其余为工程化缺失（无测试、无 CI/CD、无日志、无部署、
+  无事务分页等）。
+
+============================================================================
+一、安全类（最严重，上线即出事）
+============================================================================
+
+1.1 密码明文存储
+    位置：backend/.../service/impl/UserServiceImpl.java:44
+         （user.setPassword(password) 直接存明文）
+         同一文件 :43（user.getPassword().equals(password) 明文比对）
+         sql/schema.sql:49（初始数据 123456 明文入库）
+    问题：数据库一旦泄露，所有账号密码直接暴露。任何生产项目都必须
+          使用加盐哈希（BCrypt/Argon2），如 Spring Security 的
+          PasswordEncoder，即使数据库泄露也无法还原密码。
+
+1.2 任意用户可注册为管理员（越权提权）
+    位置：dto/RegisterRequest.java:11（role 是前端可传字段）
+         service/impl/UserServiceImpl.java:24（只校验是 admin 或
+         customer，两者都放行）
+         frontend/src/views/LoginView.vue:15（注册页下拉框可选手动选
+         "管理员"）
+    问题：任何人在注册页选择"管理员"即可获得 admin 全部权限（用户
+          列表、改订单状态、删服务、看统计）。这是账号体系最严重
+          的漏洞。
+    生产做法：注册固定为顾客角色；管理员由已有管理员在后台创建，
+              或使用邀请码/审批流；绝不由用户自选。
+
+1.3 密钥与数据库密码硬编码进代码库
+    位置：resources/application.yml:17-18（JWT 密钥明文）
+         resources/application.yml:8-9（数据库 root 密码明文）
+         运行配置文档.md 中也记录了真实数据库密码
+    问题：代码进版本库后密钥即失控；且本机 jar 内嵌密码，文档里
+          甚至记录了"旧 jar 要带 --spring.datasource.password=abab1212"
+          的绕过方式。
+    生产做法：密钥/密码放环境变量、配置中心（Nacos/Spring Cloud
+              Config）或 Vault，区分 application-dev.yml /
+              application-prod.yml，密钥生成规则强制 256bit 以上。
+
+1.4 数据库名为 root
+    位置：application.yml:7（jdbc:mysql://localhost:3306/root）
+         sql/schema.sql:1（CREATE DATABASE root）
+    问题：库名与账号同名，极不规范且易混淆。
+    生产做法：业务化库名，如 laundry_db，并用最小权限的专用账号
+              （非 root）连接数据库。
+
+1.5 登录无防爆破
+    位置：controller/AuthController.java:34（login 接口无任何防护）
+    问题：无验证码、无限流、无失败次数锁定，配合明文密码可被
+          字典攻击/撞库。
+    生产做法：接口限流（Bucket4j/Redis 计数器）、失败锁定、图形
+              验证码或人机验证。
+
+1.6 Token 无法失效
+    位置：security/JwtUtil.java:17（expire-ms: 86400000，24h）
+         security/JwtInterceptor.java（只做解析校验）
+    问题：无 jti、无黑名单/Redis 注销机制；用户改密码后旧 token
+          仍有效；无 refresh token 机制，体验与安全都差。
+    生产做法：JWT 携带 jti + Redis 黑名单，或引入 refresh token
+              + 双 token 轮换；改密码时使旧 token 全部失效。
+
+1.7 异常信息直接泄漏给前端
+    位置：config/GlobalExceptionHandler.java:26
+         （"服务器异常: " + e.getMessage() 原样返回）
+    问题：SQL 错误、堆栈细节等内部信息暴露给客户端，辅助攻击者
+          探测系统。
+    生产做法：服务端打日志（含 traceId），客户端只返回统一错误码
+              与脱敏消息。
+
+1.8 其他安全短板
+    - CORS 白名单写死在代码里（config/WebConfig.java:31-38），
+      换环境要改代码；生产应走配置或同源部署。
+    - 无接口级参数校验的边界：UpdateUserProfileRequest 等 DTO
+      基本无校验注解，phone 格式、长度全靠前端自觉。
+    - 无操作审计日志（谁在何时改了什么订单状态）。
+
+============================================================================
+二、架构与代码质量
+============================================================================
+
+2.1 Controller 依赖 Service 实现类而非接口
+    位置：controller/StatController.java:19
+         （注入 LaundryOrderServiceImpl 具体类）
+         相关：service/impl/LaundryOrderServiceImpl.java:80-100
+         （countTodayOrders 等方法只写在实现类，接口中没有）
+    问题：破坏依赖倒置与分层契约，无法替换实现、无法 mock 测试。
+
+2.2 业务逻辑上浮到 Controller 层
+    位置：controller/ServiceController.java:31-50
+         （Controller 直接调 save/updateById/removeById）
+         controller/NoticeController.java:38-60（同上）
+         controller/OrderController.java:55-69
+         （确认取件的全部业务校验写在 Controller）
+    问题：Service 层被架空成空壳（LaundryServiceServiceImpl 甚至
+          是空类），分层形同虚设，业务规则无法复用与测试。
+
+2.3 Controller 直接返回实体
+    位置：controller/ServiceController.java:25（返回 List<LaundryService>）
+         controller/NoticeController.java:24（返回 List<Notice>）
+         controller/OrderController.java:52（返回 List<LaundryOrder>）
+    问题：数据库表结构直接暴露为接口契约；实体字段（如用户密码，
+          目前靠 toProfile 手动规避）变动会波及 API。
+    生产做法：入参用 Request DTO、出参用 Response VO，MapStruct /
+              手写转换。
+
+2.4 订单状态无状态机校验
+    位置：controller/OrderController.java:112-116（管理员任意改状态）
+         service/impl/LaundryOrderServiceImpl.java:102-105
+         （isValidStatus 只查目标状态白名单，不校验来源状态）
+    问题：pending 可直跳 completed，completed 可改回 pending，
+          状态流转无规则，业务语义混乱。
+    生产做法：状态机（如 Spring Statemachine 或枚举定义
+              allowedTransitions 表）。
+
+2.5 无分页
+    位置：service/impl/LaundryOrderServiceImpl.java:56-63（listAllByStatus）
+         service/impl/UserServiceImpl.java:65-67（listAllUsers）
+    问题：订单、用户列表全量返回，数据量过百即变慢，过万即崩。
+    生产做法：MyBatis-Plus 自带 Page 分页 + 前端 el-pagination。
+
+2.6 统计接口低效
+    位置：service/impl/LaundryOrderServiceImpl.java:93-100
+         （countByStatus 对 4 个状态各发一次 count 查询）
+    问题：4 次数据库往返。
+    生产做法：一条 SELECT status, COUNT(*) GROUP BY status。
+
+2.7 无事务与并发控制
+    位置：service/impl/LaundryOrderServiceImpl.java:31-46
+         （createOrder：查服务 + 插订单，多步无 @Transactional）
+         :66-78（updateStatus：查 + 改，无 @Transactional）
+    问题：中途异常会留下半成品数据；并发修改订单状态会互相覆盖，
+          无乐观锁（@Version）。
+    生产做法：业务方法加 @Transactional；订单等共享资源加
+              version 字段乐观锁或行锁（SELECT ... FOR UPDATE）。
+
+2.8 用 String 常量代替枚举
+    位置：common/OrderStatus.java、common/UserRole.java
+    问题：status/role 以 String 在层间传递，拼错、带空格、大小写
+          错误在编译期无法发现。
+    生产做法：Java enum + 数据库 CHECK 约束或字典表。
+
+2.9 MyMetaObjectHandler 是死代码
+    位置：config/MyMetaObjectHandler.java（注册了自动填充器）
+         但 entity/*.java 均无 @TableField(fill = ...) 注解，
+         时间戳实际靠各 Service 手动 set（如
+         LaundryOrderServiceImpl.java:42-43）
+    问题：两套机制并存且不一致，新增实体时容易忘填时间。
+    生产做法：统一用 MyBatis-Plus 自动填充（@TableField(fill)），
+              删除手动 set。
+
+2.10 表名使用 SQL 保留字
+    位置：sql/schema.sql:25（CREATE TABLE `order`）
+         entity/LaundryOrder.java:11（@TableName("`order`")）
+    问题：到处要反引号转义，SQL 工具兼容性差，属于设计阶段
+          就该避免的命名问题。
+
+2.11 其他架构问题
+    - 权限判断在每个 Controller 里复制粘贴 isAdmin()（Service/
+      Notice/Order/Stat/User 五个控制器各写一遍），生产用
+      Spring Security + @PreAuthorize 或注解式权限。
+    - 错误码体系混乱：ApiResponse.fail 一律 500（common/
+      ApiResponse.java:49），HTTP 状态码永远是 200，业务错误与
+      系统错误无法区分，也没有错误码表。
+    - 无 API 版本管理（/api/v1），无请求 ID / traceId 贯穿。
+
+============================================================================
+三、工程化缺失（生产项目的基本盘）
+============================================================================
+
+3.1 零测试
+    位置：backend/src/test 目录不存在；pom.xml 引了
+         spring-boot-starter-test 但无任何测试类；前端也无
+         vitest/Playwright。
+    问题：修改无回归保障，重构等于裸奔。
+    生产做法：Service 层单元测试（Mockito）+ 接口集成测试
+              （@SpringBootTest + Testcontainers/H2）。
+
+3.2 无 Git 版本控制
+    状态：项目根目录不是 Git 仓库（无 .git），无提交历史。
+    问题：源码是"单机孤本"，误删/改坏无法回滚。
+    生产做法：git init + .gitignore（target、node_modules 等），
+              建立提交习惯与分支规范。
+
+3.3 无 CI/CD
+    状态：无 GitHub Actions / Jenkins / GitLab CI 任何配置。
+    生产做法：push 自动跑 测试 → 构建 → 镜像 → 部署。
+
+3.4 无部署配套
+    状态：无 Dockerfile、无 docker-compose、无 Nginx 配置，
+          jar 靠手动 java -jar 跑。
+    生产做法：后端容器化，前端构建产物（dist/）由 Nginx 托管，
+              同源部署以去掉 CORS。
+
+3.5 无日志体系
+    位置：application.yml:14（log-impl: StdOutImpl —— MyBatis SQL
+          参数全量打印到 stdout，生产环境属于信息泄漏与性能损耗）
+    状态：无 logback 配置、无按日滚动、无 traceId、无错误告警。
+    生产做法：logback + 分级/分文件输出，生产关闭 SQL 打印，
+              接入日志采集（ELK/Loki）+ 告警。
+
+3.6 无 API 文档
+    状态：无 springdoc-openapi/Swagger，接口全靠读源码。
+    生产做法：springdoc 自动生成 + 前后端契约对齐。
+
+3.7 无数据库迁移工具
+    位置：sql/schema.sql（手动导入，运行配置文档.md:77 记录了
+          手动导入命令与中文乱码坑）
+    生产做法：Flyway/Liquibase 管理 schema 演进，版本化迁移。
+
+3.8 Spring Boot 版本已停止维护
+    位置：pom.xml:8（spring-boot-starter-parent 2.7.18，
+          2023-11 停止 OSS 维护）
+    问题：无安全补丁；javax 命名空间（javax.servlet、
+          javax.validation）后续生态均迁移 jakarta。
+    生产做法：升级 Spring Boot 3.x + JDK 17/21。
+
+3.9 其他工程问题
+    - bysj/README.md 是空文件（仅 "# bysj"），无项目说明、
+      无启动文档（当前依赖 运行配置文档.md 这一份本机记录）。
+    - 无代码规范工具：后端无 Checkstyle/SpotBugs，前端无
+      ESLint/Prettier。
+    - 无健康检查/监控：无 actuator 端点、无指标采集。
+
+============================================================================
+四、前端问题
+============================================================================
+
+4.1 baseURL 硬编码
+    位置：frontend/src/utils/request.js:5
+         （axios.create({ baseURL: 'http://localhost:8080/api' })）
+    问题：换环境必须改源码；且前端直连后端导致必须依赖后端
+          CORS 白名单。
+    生产做法：.env.development / .env.production 管理 baseURL，
+              Vite dev 代理 + 生产 Nginx 反代，彻底去掉 CORS。
+
+4.2 Token 存 localStorage
+    位置：frontend/src/stores/auth.js:6,16-17
+    问题：XSS 即可窃取 token。
+    生产做法：httpOnly + Secure Cookie（配 CSRF 防护），或至少
+              sessionStorage + 严格 CSP。
+
+4.3 401 无统一处理
+    位置：frontend/src/utils/request.js:26-29（错误分支只弹提示）
+    问题：token 过期时用户被留在死页面，必须手动清缓存。
+    生产做法：响应拦截器识别 401 → 清登录态 → 跳登录页。
+
+4.4 无前端质量工具链
+    状态：无 TypeScript、无 ESLint、无 Prettier、无任何前端测试。
+    生产做法：TS + ESLint 强制提交前检查 + vitest 单测 +
+              Playwright E2E。
+
+4.5 表单体验粗糙
+    位置：frontend/src/views/LoginView.vue:54-77
+    问题：无 el-form rules 校验（只有两行手动 if）、提交按钮无
+          loading/禁用、request 抛错未捕获（submit 无 try-catch，
+          网络失败时控制台报未捕获 rejection）。
+    生产做法：表单校验规则化、按钮 loading 态、统一错误处理。
+
+4.6 残留与性能
+    - components/HelloWorld.vue、assets/vite.svg、vue.svg 是
+      Vite 脚手架残留未清理。
+    - main.js 全量引入 Element Plus（生产可按需引入 + 自动导入
+      插件优化体积）。
+    - CustomerServicesView.vue:64 热链 Unsplash 外网图片，无网络
+      时轮播白屏，且第三方图片有被替换风险（挂马面）。
+    - 无 404 页面、无页面级 Loading/骨架屏。
+
+============================================================================
+五、业务功能与生产级系统的差距
+============================================================================
+
+    - 无支付：下单后无线上支付/对账，金额仅展示。
+    - 无取件/配送流程：无收货地址管理、无送取件时间预约。
+    - 无售后：无取消订单、无退款、无投诉渠道。
+    - 无通知触达：状态变化无短信/微信/站内消息推送（公告里提到的
+      "优惠券次日自动发放"也未实现，属文案与功能脱节）。
+    - 无文件上传：无法上传衣物照片、无单据。
+    - 无多租户/门店概念：单店单库，无扩展性设计。
+    - 无数据备份与恢复方案：schema.sql 无备份策略。
+    - 统计维度单一：只有今日/本月单量、状态分布，无营收趋势、
+      客单价、热销服务等。
+
+============================================================================
+六、整改优先级建议（按投入产出排序）
+============================================================================
+
+    第一批（安全红线，必改）：
+      1. 密码 BCrypt 加密 + 存量数据迁移脚本
+      2. 注册接口移除 role 字段，固定 customer
+      3. JWT 密钥、数据库密码改环境变量注入
+      4. 登录接口限流/锁定
+      5. 全局异常只返回脱敏错误码
+
+    第二批（架构完善）：
+      6. 订单状态机校验（来源→目标 转移表）
+      7. Service 层补事务 + 乐观锁
+      8. 列表接口分页
+      9. StatController 改依赖接口，统计合并 GROUP BY
+      10. 实体字段自动填充统一、清理死代码
+
+    第三批（工程化）：
+      11. git init + .gitignore，先纳入版本控制
+      12. 补 Service 层单测与登录/下单集成测试
+      13. 引入 Flyway 迁移 + springdoc API 文档
+      14. 前端 baseURL 环境变量化 + 401 统一处理
+      15. Dockerfile + docker-compose + Nginx 部署
+
+    第四批（长期）：
+      16. 升级 Spring Boot 3.x（jakarta 迁移）
+      17. 接入日志采集与监控告警
+      18. CI/CD 流水线
+      19. 前端引入 TS + ESLint + 测试
+
+============================================================================
+  附：涉及文件清单（整改时对照）
+============================================================================
+  backend/src/main/resources/application.yml          密码/密钥外置、SQL 日志关闭
+  backend/src/main/java/com/laundry/service/impl/UserServiceImpl.java   密码加密、去 role
+  backend/src/main/java/com/laundry/dto/RegisterRequest.java            移除 role
+  backend/src/main/java/com/laundry/controller/StatController.java      改依赖接口
+  backend/src/main/java/com/laundry/controller/ServiceController.java   业务下沉 Service
+  backend/src/main/java/com/laundry/controller/NoticeController.java    业务下沉 Service
+  backend/src/main/java/com/laundry/service/impl/LaundryOrderServiceImpl.java  状态机/事务/分页
+  backend/src/main/java/com/laundry/config/GlobalExceptionHandler.java  错误脱敏
+  backend/src/main/java/com/laundry/config/MyMetaObjectHandler.java     启用实体自动填充
+  backend/src/main/java/com/laundry/security/JwtUtil.java               jti + 注销支持
+  backend/src/main/java/com/laundry/common/OrderStatus.java             改枚举
+  backend/src/main/java/com/laundry/common/UserRole.java                改枚举
+  frontend/src/utils/request.js                    baseURL 环境变量化、401 处理
+  frontend/src/stores/auth.js                      token 存储方案
+  frontend/src/views/LoginView.vue                 表单校验、去管理员注册项
+  sql/schema.sql                                   库名、密码哈希、CHECK 约束
+============================================================================

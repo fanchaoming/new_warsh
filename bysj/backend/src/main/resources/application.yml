@@ -1,0 +1,23 @@
+server:
+  port: 8080
+#数据库连接
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/root?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: "abab1212"
+#redis缓存
+  redis:
+    host: localhost
+    port: 6379
+    # 没设密码的 Redis 这一项可以省略；如果连接报错再看这里
+#mybatis-plus配置
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+#jwt密钥
+jwt:
+  secret: laundry-demo-secret-2026-and-more-32bit
+  expire-ms: 86400000

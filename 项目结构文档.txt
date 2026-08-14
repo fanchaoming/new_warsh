@@ -1,0 +1,165 @@
+============================================================================
+  社区洗衣店订单管理系统 —— 项目结构文档
+  生成日期：2026-08-04
+============================================================================
+
+一、项目概述
+--------------------------------------------------------------------------
+项目路径：Warsh_project/
+类型：前后端分离的 Web 应用
+业务：社区洗衣店订单管理系统（服务展示、下单、订单状态流转、公告、
+      管理员后台统计）
+
+技术栈：
+  - 后端：Spring Boot 2.7.18 + Java 17 + MyBatis-Plus 3.5.5
+          + MySQL 8 + JWT（jjwt 0.11.5）
+  - 前端：Vue 3.5 + Vite 5.4 + Element Plus + Pinia + Vue Router
+          + Axios + ECharts + Swiper
+  - 数据库：MySQL 8，库名 root（schema.sql 初始化）
+
+端口约定：后端 8080，前端 5173；前端直连 http://localhost:8080/api
+
+
+二、目录树（完整）
+--------------------------------------------------------------------------
+Warsh_project/
+├── .claude/                          # Claude Code 本地配置
+│   └── settings.local.json
+├── .idea/                            # IntelliJ IDEA 工程配置（IDE 生成）
+├── .mcp.json                         # MCP 服务器配置（IDEA 集成）
+├── 运行配置文档.md                   # 本机环境配置与启动说明
+├── 项目结构文档.txt                  # 本文档
+└── bysj/                             # 项目主体
+    ├── README.md                     # 空文件，无内容
+    ├── backend/                      # Spring Boot 后端
+    │   ├── pom.xml                   # Maven 依赖（Boot 2.7.18）
+    │   ├── .claude/
+    │   │   └── settings.local.json
+    │   ├── target/                   # 构建产物（laundry-backend-1.0.0.jar）
+    │   └── src/
+    │       └── main/
+    │           ├── java/com/laundry/
+    │           │   ├── LaundryApplication.java      # 启动类
+    │           │   ├── common/                      # 公共常量与响应封装
+    │           │   │   ├── ApiResponse.java         # 统一响应体 code/message/data
+    │           │   │   ├── OrderStatus.java         # 订单状态字符串常量
+    │           │   │   └── UserRole.java            # 角色字符串常量
+    │           │   ├── config/                      # 配置类
+    │           │   │   ├── GlobalExceptionHandler.java  # 全局异常处理
+    │           │   │   ├── MyMetaObjectHandler.java     # 字段自动填充（实际未启用）
+    │           │   │   └── WebConfig.java               # 拦截器注册 + CORS
+    │           │   ├── controller/                  # 控制层
+    │           │   │   ├── AuthController.java      # 登录/注册
+    │           │   │   ├── NoticeController.java    # 公告 CRUD
+    │           │   │   ├── OrderController.java     # 订单（下单/查询/状态/确认取件）
+    │           │   │   ├── ServiceController.java   # 洗衣服务 CRUD
+    │           │   │   ├── StatController.java      # 后台统计（依赖实现类！）
+    │           │   │   └── UserController.java      # 用户信息/用户列表
+    │           │   ├── dto/                         # 请求/响应对象
+    │           │   │   ├── CreateOrderRequest.java
+    │           │   │   ├── LoginRequest.java
+    │           │   │   ├── LoginResponse.java
+    │           │   │   ├── OrderDetailResponse.java
+    │           │   │   ├── RegisterRequest.java     # 含 role 字段（可注册管理员）
+    │           │   │   ├── UpdateStatusRequest.java
+    │           │   │   ├── UpdateUserProfileRequest.java
+    │           │   │   └── UserProfileResponse.java
+    │           │   ├── entity/                      # 实体类（对应数据库表）
+    │           │   │   ├── LaundryOrder.java        # order 表（保留字转义）
+    │           │   │   ├── LaundryService.java      # service 表
+    │           │   │   ├── Notice.java              # notice 表
+    │           │   │   └── User.java                # user 表
+    │           │   ├── mapper/                      # MyBatis-Plus Mapper（均为空接口）
+    │           │   │   ├── LaundryOrderMapper.java
+    │           │   │   ├── LaundryServiceMapper.java
+    │           │   │   ├── NoticeMapper.java
+    │           │   │   └── UserMapper.java
+    │           │   ├── security/                    # 自定义 JWT 认证（未用 Spring Security）
+    │           │   │   ├── JwtInterceptor.java      # 拦截器：校验 Bearer token
+    │           │   │   ├── JwtUtil.java             # token 生成/解析
+    │           │   │   ├── LoginUser.java           # 当前登录用户
+    │           │   │   └── UserContext.java         # ThreadLocal 用户上下文
+    │           │   └── service/                     # 服务层
+    │           │       ├── LaundryOrderService.java
+    │           │       ├── LaundryServiceService.java
+    │           │       ├── NoticeService.java
+    │           │       ├── UserService.java
+    │           │       └── impl/
+    │           │           ├── LaundryOrderServiceImpl.java   # 下单/状态/统计
+    │           │           ├── LaundryServiceServiceImpl.java # 空实现（无业务）
+    │           │           ├── NoticeServiceImpl.java
+    │           │           └── UserServiceImpl.java           # 明文密码注册/登录
+    │           └── resources/
+    │               └── application.yml               # 数据源/JWT 配置（密码明文）
+    ├── frontend/                     # Vue 3 前端
+    │   ├── .gitignore
+    │   ├── .vscode/extensions.json
+    │   ├── index.html
+    │   ├── package.json
+    │   ├── package-lock.json
+    │   ├── README.md
+    │   ├── public/
+    │   │   ├── favicon.svg
+    │   │   └── icons.svg
+    │   └── src/
+    │       ├── App.vue               # 根组件（顶栏 + 路由出口）
+    │       ├── main.js               # 入口（全量引入 Element Plus）
+    │       ├── style.css
+    │       ├── assets/               # hero.png / vite.svg / vue.svg（含脚手架残留）
+    │       ├── components/
+    │       │   └── HelloWorld.vue    # Vite 脚手架残留组件（未使用）
+    │       ├── router/index.js       # 路由 + 登录/管理员守卫
+    │       ├── stores/auth.js        # Pinia 认证状态（token 存 localStorage）
+    │       ├── utils/request.js      # Axios 封装（baseURL 硬编码）
+    │       └── views/                # 页面组件
+    │           ├── LoginView.vue           # 登录/注册（注册可选管理员角色）
+    │           ├── ProfileView.vue
+    │           ├── CustomerServicesView.vue   # 顾客首页（轮播 + 服务下单）
+    │           ├── CustomerOrdersView.vue
+    │           ├── OrderDetailView.vue
+    │           ├── NoticeListView.vue
+    │           ├── AdminDashboardView.vue    # 统计看板（ECharts 饼图）
+    │           ├── AdminNoticesView.vue
+    │           ├── AdminOrdersView.vue
+    │           ├── AdminServicesView.vue
+    │           └── AdminUsersView.vue
+    └── sql/
+        └── schema.sql                # 建库建表 + 初始数据（admin/123456）
+
+
+三、核心数据流
+--------------------------------------------------------------------------
+1. 登录：POST /api/auth/login → 校验明文密码 → 签发 JWT（24h）
+2. 下单：POST /api/orders（仅 customer）→ 创建订单（pending）
+3. 状态流转：pending → washing → wait_pickup → completed
+   - 管理员 PUT /api/orders/{id}/status 任意改状态
+   - 顾客 POST /api/orders/{id}/confirm（wait_pickup → completed）
+4. 统计：GET /api/stats/summary、/order-status-distribution（仅 admin）
+5. 认证方式：JwtInterceptor 拦截 /api/**，解析 Authorization: Bearer <token>
+   → 写入 ThreadLocal（UserContext），请求结束清理
+
+
+四、数据库表（4 张）
+--------------------------------------------------------------------------
+user     id / username(唯一) / password(明文) / role / phone / create_time
+service  id / name / price(Decimal 10,2) / description
+order    id / user_id(FK) / service_id(FK) / status / total_price /
+         create_time / update_time
+notice   id / title / type / summary / content / publish_time /
+         create_time / update_time
+
+初始账号：admin / 123456（管理员）、customer1 / 123456（顾客）
+
+
+五、与生产项目的差距摘要（详见会话中的完整分析）
+--------------------------------------------------------------------------
+安全：密码明文存储；注册接口可自选 admin 角色（越权提权）；JWT 密钥与
+      数据库密码硬编码进配置；无登录限流；token 无法注销。
+架构：StatController 依赖 Service 实现类而非接口；Controller 直接返回实体、
+      绕过 Service 层调用 MyBatis-Plus；订单状态无流转校验；无分页；
+      统计用 4 次 count 查询而非 GROUP BY；无事务、无乐观锁。
+工程：无测试目录；无 Git 仓库；无 CI/CD；无 Docker/部署配置；无日志体系；
+      无 API 文档（Swagger）；无数据库迁移工具；Boot 2.7 已停止维护。
+前端：baseURL 硬编码 localhost:8080；token 存 localStorage；无环境变量配置；
+      无 ESLint/TypeScript/前端测试；表单无校验规则与加载态。
+============================================================================
