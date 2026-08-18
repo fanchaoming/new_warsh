@@ -3,8 +3,6 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
 <mapper namespace="com.laundry.mapper.LaundryOrderMapper">
-<!--我现在不懂什么，首先这个mybatis-plus到底是怎么实现数据库操作的，
-其次，语法结构，怎么样与mapper关联-->
     <!-- 分页联查：订单 + 用户 + 服务，支持状态筛选和关键词模糊搜索 -->
     <select id="selectOrderPage" resultType="com.laundry.dto.OrderDetailResponse">
         SELECT o.id, o.user_id, o.service_id, o.status, o.total_price,

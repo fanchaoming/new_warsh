@@ -79,10 +79,10 @@ public class OrderController {
 //    }
     @GetMapping
     public ApiResponse<IPage<OrderDetailResponse>> listAll(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "10") int size,
-            @RequestParam(required = false) String status,
-            @RequestParam(required = false) String keyword) {
+            @RequestParam(defaultValue = "1") int page,//这里是从前端访问地址获取到的page参数，默认值是1
+            @RequestParam(defaultValue = "10") int size,//这里是从前端访问地址获取到的size参数，默认值是10
+            @RequestParam(required = false) String status,//这里是从前端访问地址获取到的"订单状态"参数，不是必须传的
+            @RequestParam(required = false) String keyword) {//搜索框输入的查找词，不是必须传
         if (!UserContext.isAdmin()) return ApiResponse.forbidden("仅管理员可查看全部订单");
         return ApiResponse.success(laundryOrderService.pageOrders(page, size, status, keyword));
     }

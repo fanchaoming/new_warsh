@@ -124,7 +124,7 @@ public class RedisConfig {
 //意思就是内置了一个序列化器GenericJackson2JsonRedisSerializer（在上面导入了），这个序列化器的底层需要一个ObjectMapper，
 //但是它默认的ObjectMapper有1、2、两个坑，所以需要自己造一个 ObjectMapper，塞给这个序列化器。
 //这就是上面代码里 jsonSerializer() 方法做的事。
-
+//
 //第二步：用这个翻译官武装你的 RedisTemplate
 //RedisTemplate 需要知道：传进来的 Key 怎么翻译成字节，Value 怎么翻译成字节。
 //把刚刚的JSON翻译官作为value的序列化器，Key则用一个最简单的StringRedisSerializer，保证key是纯字符串。

@@ -5,6 +5,15 @@ public class ApiResponse<T> {
     private String message;
     private T data;
 
+    @Override
+    public String toString() {
+        return "ApiResponse{" +
+                "code=" + code +
+                ", message='" + message + '\'' +
+                ", data=" + data +
+                '}';
+    }
+
     public ApiResponse() {
     }
 //泛型类的方法，一个构造就行了

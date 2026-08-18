@@ -31,7 +31,8 @@ public class ServiceController {
     // @CacheEvict：写完数据后把 services 缓存区整个清掉，保证下次查询读到的是新数据//redis新增
     // allEntries = true 表示清空该缓存区的全部 key（服务列表只有一条缓存，全清最省事）//redis新增
     @PostMapping
-//    @CacheEvict(cacheNames = "services", allEntries = true)//redis新增
+//    如果这里没有加缓存，新增服务后不会清空缓存，查询依旧是在缓存内查询，
+    @CacheEvict(cacheNames = "services", allEntries = true)//redis新增
     public ApiResponse<?> createService(@RequestBody LaundryService service) {
         if (!UserContext.isAdmin()) return ApiResponse.forbidden("仅管理员可操作");
         laundryServiceService.save(service);

@@ -34,7 +34,7 @@ public class LaundryOrderServiceImpl extends ServiceImpl<LaundryOrderMapper, Lau
     public IPage<OrderDetailResponse> pageOrders(int page, int size, String status, String keyword) {
         Page<OrderDetailResponse> p = new Page<>(page, size);
         return baseMapper.selectOrderPage(p, status, keyword);
-    }
+    }//想一下这应该是分页自带的类
 //创建订单
     @Override
     public LaundryOrder createOrder(Long userId, Long serviceId) {

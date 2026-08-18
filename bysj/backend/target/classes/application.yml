@@ -14,6 +14,7 @@ spring:
     # 没设密码的 Redis 这一项可以省略；如果连接报错再看这里
 #mybatis-plus配置
 mybatis-plus:
+  mapper-locations: classpath:mapper/*.xml
   configuration:
     map-underscore-to-camel-case: true
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl

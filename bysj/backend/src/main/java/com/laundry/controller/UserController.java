@@ -7,6 +7,8 @@ import com.laundry.entity.User;
 import com.laundry.security.LoginUser;
 import com.laundry.security.UserContext;
 import com.laundry.service.UserService;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,6 +24,7 @@ public class UserController {
         this.userService = userService;
     }
 
+//    查看自己账号的详情信息
     @GetMapping("/me")
     public ApiResponse<?> me() {
         LoginUser loginUser = UserContext.get();
@@ -34,8 +37,9 @@ public class UserController {
         }
         return ApiResponse.success(toProfile(user));
     }
-
+//    修改账户信息接口
     @PutMapping("/me")
+    @CacheEvict(cacheNames="Users",allEntries = true)
     public ApiResponse<?> updateMe(@RequestBody UpdateUserProfileRequest request) {
         LoginUser loginUser = UserContext.get();
         if (loginUser == null) {
@@ -44,8 +48,20 @@ public class UserController {
         User user = userService.updateProfile(loginUser.getUserId(), request.getPhone(), request.getNewPassword());
         return ApiResponse.success("更新成功", toProfile(user));
     }
+//    删除用户接口
+    @DeleteMapping("/{id}")
+    @CacheEvict(cacheNames="Users",allEntries = true)
+    public ApiResponse<?> delete_user(@PathVariable int id){
+        if (!UserContext.isAdmin()) {
+            return ApiResponse.forbidden("仅管理员可查看用户列表");
+        }
+        userService.removeById(id);
+        return ApiResponse.success("删除用户成功");
+    }
 
+//查看用户列表
     @GetMapping
+//    @Cacheable(cacheNames="Users",key="'all'")
     public ApiResponse<?> listUsers() {
         if (!UserContext.isAdmin()) {
             return ApiResponse.forbidden("仅管理员可查看用户列表");

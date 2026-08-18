@@ -6,6 +6,7 @@ import com.laundry.common.UserRole;
 import com.laundry.entity.User;
 import com.laundry.mapper.UserMapper;
 import com.laundry.service.UserService;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -62,6 +63,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     }
 //展示用户列表
     @Override
+    @Cacheable(cacheNames="Users",key="'all'")
     public List<User> listAllUsers() {
         return list(new LambdaQueryWrapper<User>().orderByDesc(User::getCreateTime));
     }

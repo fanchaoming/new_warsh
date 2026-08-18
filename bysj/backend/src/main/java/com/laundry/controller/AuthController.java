@@ -7,6 +7,7 @@ import com.laundry.dto.RegisterRequest;
 import com.laundry.entity.User;
 import com.laundry.security.JwtUtil;
 import com.laundry.service.UserService;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -31,13 +32,15 @@ public class AuthController {
         this.userService = userService;
         this.jwtUtil = jwtUtil;
     }
-//    注册接口
+
+//    注册用户接口
     @PostMapping("/register")
+    @CacheEvict(cacheNames="Users",allEntries = true)
     public ApiResponse<Void> register(@Validated @RequestBody RegisterRequest request) {
         userService.register(request.getUsername(), request.getPassword(), request.getRole(), request.getPhone());
         return ApiResponse.success("注册成功", null);
     }
-//忽然有点不知道学什么了
+//登录接口
     @PostMapping("/login")
     public ApiResponse<LoginResponse> login(@Validated @RequestBody LoginRequest request) {
 //      调用登录业务逻辑，若输入用户正确，返回该用户对象
@@ -52,4 +55,4 @@ public class AuthController {
         return ApiResponse.success(response);
     }
 }//
-//今天学了数据库很多东西，还有接口实现类
+
